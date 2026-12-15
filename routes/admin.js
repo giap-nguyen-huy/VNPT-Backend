@@ -12,6 +12,63 @@ function slugify(value) {
     .replace(/đ/g, "d").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
+// Banners
+router.get("/banners", async (req, res, next) => {
+  try {
+    const [rows] = await db.execute("SELECT * FROM banners ORDER BY sort_order,id");
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+router.post("/banners", authorize("admin", "editor"), upload.single("image"), async (req, res, next) => {
+  try {
+    const title = req.body.title?.trim();
+    if (!title) return res.status(400).json({ message: "Vui lòng nhập tiêu đề slide" });
+    if (!req.file) return res.status(400).json({ message: "Vui lòng tải ảnh slide lên" });
+
+    const sortOrder = Number.parseInt(req.body.sort_order, 10);
+    const [result] = await db.execute(
+      "INSERT INTO banners (title,image_url,link_url,sort_order,is_active) VALUES (?,?,?,?,?)",
+      [title, `/uploads/${req.file.filename}`, req.body.link_url?.trim() || null,
+        Number.isNaN(sortOrder) ? 0 : sortOrder, req.body.is_active === "0" ? 0 : 1]
+    );
+    const [rows] = await db.execute("SELECT * FROM banners WHERE id=?", [result.insertId]);
+    res.status(201).json(rows[0]);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put("/banners/:id", authorize("admin", "editor"), upload.single("image"), async (req, res, next) => {
+  try {
+    const [existing] = await db.execute("SELECT * FROM banners WHERE id=? LIMIT 1", [req.params.id]);
+    if (!existing[0]) return res.status(404).json({ message: "Không tìm thấy slide" });
+
+    const title = req.body.title?.trim();
+    if (!title) return res.status(400).json({ message: "Vui lòng nhập tiêu đề slide" });
+
+    const sortOrder = Number.parseInt(req.body.sort_order, 10);
+    await db.execute(
+      "UPDATE banners SET title=?,image_url=?,link_url=?,sort_order=?,is_active=? WHERE id=?",
+      [title, req.file ? `/uploads/${req.file.filename}` : existing[0].image_url,
+        req.body.link_url?.trim() || null, Number.isNaN(sortOrder) ? 0 : sortOrder,
+        req.body.is_active === "0" ? 0 : 1, req.params.id]
+    );
+    const [rows] = await db.execute("SELECT * FROM banners WHERE id=?", [req.params.id]);
+    res.json(rows[0]);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete("/banners/:id", authorize("admin", "editor"), async (req, res, next) => {
+  try {
+    const [result] = await db.execute("DELETE FROM banners WHERE id=?", [req.params.id]);
+    if (!result.affectedRows) return res.status(404).json({ message: "Không tìm thấy slide" });
+    res.json({ message: "Đã xóa slide" });
+  } catch (error) { next(error); }
+});
+
 // Posts
 router.get("/posts", async (req, res, next) => {
   try {
