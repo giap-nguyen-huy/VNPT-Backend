@@ -8,9 +8,9 @@ const router = express.Router();
 
 router.post("/register", async (req, res, next) => {
   try {
-    const fullName = req.body.full_name?.trim();
-    const email = req.body.email?.trim().toLowerCase();
-    const password = req.body.password;
+    const fullName = typeof req.body.full_name === "string" ? req.body.full_name.trim() : "";
+    const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const password = typeof req.body.password === "string" ? req.body.password : "";
 
     if (!fullName || !email || !password) {
       return res
@@ -32,18 +32,13 @@ router.post("/register", async (req, res, next) => {
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
-    const [result] = await db.execute(
-      "INSERT INTO users (full_name, email, password_hash, role, is_active) VALUES (?, ?, ?, 'editor', 1)",
+    await db.execute(
+      "INSERT INTO users (full_name, email, password_hash, role, is_active) VALUES (?, ?, ?, 'editor', 0)",
       [fullName, email, passwordHash],
     );
 
-    const [rows] = await db.execute(
-      "SELECT id, full_name, email, role, is_active, created_at FROM users WHERE id = ? LIMIT 1",
-      [result.insertId],
-    );
     res.status(201).json({
-      message: "Đăng ký thành công",
-      user: rows[0],
+      message: "Đã gửi yêu cầu đăng ký. Bạn có thể đăng nhập sau khi Admin duyệt.",
     });
   } catch (error) {
     if (error.code === "ER_DUP_ENTRY") {
@@ -64,13 +59,15 @@ router.post("/login", async (req, res, next) => {
       [email.trim().toLowerCase()],
     );
     const user = rows[0];
-    if (!user || !user.is_active)
-      return res.status(401).json({ message: "Tài khoản không hợp lệ" });
+    if (!user)
+      return res.status(401).json({ message: "Email hoặc mật khẩu không đúng" });
     if (!(await bcrypt.compare(password, user.password_hash))) {
       return res
         .status(401)
         .json({ message: "Email hoặc mật khẩu không đúng" });
     }
+    if (!user.is_active)
+      return res.status(403).json({ message: "Tài khoản đang chờ Admin duyệt hoặc đã bị vô hiệu hóa" });
 
     await db.execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [
       user.id,

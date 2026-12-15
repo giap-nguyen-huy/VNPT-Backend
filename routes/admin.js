@@ -281,6 +281,18 @@ router.get("/users", authorize("admin"), async (req, res, next) => {
     res.json(rows);
   } catch (error) { next(error); }
 });
+router.patch("/users/:id/approve", authorize("admin"), async (req, res, next) => {
+  try {
+    const [result] = await db.execute(
+      "UPDATE users SET is_active=1 WHERE id=? AND role='editor' AND is_active=0",
+      [req.params.id]
+    );
+    if (!result.affectedRows) {
+      return res.status(404).json({ message: "Không tìm thấy yêu cầu đăng ký đang chờ duyệt" });
+    }
+    res.json({ message: "Đã duyệt tài khoản biên tập viên" });
+  } catch (error) { next(error); }
+});
 router.post("/users", authorize("admin"), async (req, res, next) => {
   try {
     const { full_name,email,password,role } = req.body;
