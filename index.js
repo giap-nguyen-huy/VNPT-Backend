@@ -34,7 +34,10 @@ app.use((req, res) => {
 });
 
 app.use((error, req, res, next) => {
-  if (error.status) return res.status(error.status).json({ message: error.message });
+  if (error.status) {
+    if (error.status >= 500) console.error(error);
+    return res.status(error.status).json({ message: error.message });
+  }
   if (error.code === "LIMIT_FILE_SIZE") return res.status(413).json({ message: "Kích thước ảnh quá lớn" });
   if (error instanceof multer.MulterError) return res.status(400).json({ message: error.message });
   console.error(error);
