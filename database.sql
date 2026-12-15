@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS menus (
   parent_id INT UNSIGNED NULL,
   title VARCHAR(100) NOT NULL,
   url VARCHAR(255) NOT NULL,
+  dynamic_source ENUM('categories','departments') NULL,
   sort_order INT NOT NULL DEFAULT 0,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
   CONSTRAINT fk_menu_parent FOREIGN KEY (parent_id) REFERENCES menus(id) ON DELETE CASCADE
