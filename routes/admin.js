@@ -12,6 +12,10 @@ function slugify(value) {
     .replace(/đ/g, "d").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
+function isEnabled(value) {
+  return value === true || value === 1 || value === "1";
+}
+
 // Banners
 router.get("/banners", async (req, res, next) => {
   try {
@@ -249,29 +253,53 @@ router.get("/departments", async (req, res, next) => {
     res.json(rows);
   } catch (error) { next(error); }
 });
-router.post("/departments", authorize("admin"), async (req, res, next) => {
+router.post("/departments", authorize("admin"), upload.single("image"), async (req, res, next) => {
   try {
     const b = req.body;
+    const name = b.name?.trim();
+    const slug = slugify(b.slug?.trim() || name || "");
+    if (!name) return res.status(400).json({ message: "Vui lòng nhập tên chuyên khoa" });
+    if (!slug) return res.status(400).json({ message: "Slug chuyên khoa không hợp lệ" });
+    const sortOrder = Number.parseInt(b.sort_order, 10);
     const [r] = await db.execute(
       `INSERT INTO departments (name,slug,summary,description,image_url,phone,location,is_featured,accepts_booking,sort_order,is_active)
        VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-      [b.name,b.slug ? slugify(b.slug) : slugify(b.name),b.summary || null,b.description || null,b.image_url || null,b.phone || null,b.location || null,
-       b.is_featured ? 1 : 0,b.accepts_booking === undefined ? 1 : (b.accepts_booking ? 1 : 0),b.sort_order || 0,b.is_active === undefined ? 1 : (b.is_active ? 1 : 0)]
+      [name,slug,b.summary?.trim() || null,b.description || null,req.file ? `/uploads/${req.file.filename}` : b.image_url || null,b.phone?.trim() || null,b.location?.trim() || null,
+       isEnabled(b.is_featured) ? 1 : 0,b.accepts_booking === undefined || isEnabled(b.accepts_booking) ? 1 : 0,
+       Number.isNaN(sortOrder) ? 0 : sortOrder,b.is_active === undefined || isEnabled(b.is_active) ? 1 : 0]
     );
     res.status(201).json({ id:r.insertId });
-  } catch (error) { next(error); }
+  } catch (error) {
+    if (error.code === "ER_DUP_ENTRY") return res.status(409).json({ message: "Slug chuyên khoa đã tồn tại" });
+    next(error);
+  }
 });
-router.put("/departments/:id", authorize("admin"), async (req, res, next) => {
+router.put("/departments/:id", authorize("admin"), upload.single("image"), async (req, res, next) => {
   try {
-    const b=req.body;
+    const b = req.body;
+    const [existing] = await db.execute("SELECT * FROM departments WHERE id=? LIMIT 1", [req.params.id]);
+    if (!existing[0]) return res.status(404).json({ message: "Không tìm thấy chuyên khoa" });
+    const name = b.name?.trim();
+    if (!name) return res.status(400).json({ message: "Vui lòng nhập tên chuyên khoa" });
+    const slugValue = b.slug?.trim();
+    const slug = slugValue ? slugify(slugValue) : existing[0].slug;
+    if (!slug) return res.status(400).json({ message: "Slug chuyên khoa không hợp lệ" });
+    const sortOrder = Number.parseInt(b.sort_order, 10);
     await db.execute(
-      `UPDATE departments SET name=COALESCE(?,name),slug=COALESCE(?,slug),summary=?,description=?,image_url=?,phone=?,location=?,
+      `UPDATE departments SET name=?,slug=?,summary=?,description=?,image_url=?,phone=?,location=?,
        is_featured=?,accepts_booking=?,sort_order=?,is_active=? WHERE id=?`,
-      [b.name,b.slug ? slugify(b.slug) : null,b.summary || null,b.description || null,b.image_url || null,b.phone || null,b.location || null,
-       b.is_featured ? 1 : 0,b.accepts_booking ? 1 : 0,b.sort_order || 0,b.is_active ? 1 : 0,req.params.id]
+      [name,slug,b.summary?.trim() || null,b.description || null,req.file ? `/uploads/${req.file.filename}` : b.image_url || existing[0].image_url,
+       b.phone?.trim() || null,b.location?.trim() || null,
+       b.is_featured === undefined ? existing[0].is_featured : (isEnabled(b.is_featured) ? 1 : 0),
+       b.accepts_booking === undefined ? existing[0].accepts_booking : (isEnabled(b.accepts_booking) ? 1 : 0),
+       b.sort_order === undefined ? existing[0].sort_order : (Number.isNaN(sortOrder) ? 0 : sortOrder),
+       b.is_active === undefined ? existing[0].is_active : (isEnabled(b.is_active) ? 1 : 0),req.params.id]
     );
     res.json({message:"Đã cập nhật khoa"});
-  } catch(error){next(error);}
+  } catch (error) {
+    if (error.code === "ER_DUP_ENTRY") return res.status(409).json({ message: "Slug chuyên khoa đã tồn tại" });
+    next(error);
+  }
 });
 
 // Users - admin only
