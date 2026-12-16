@@ -1,5 +1,6 @@
 const express = require("express");
 const db = require("../config/db");
+const { uploadImage } = require("../config/cloudinary");
 const bcrypt = require("bcryptjs");
 const upload = require("../middleware/upload");
 const { authenticate, authorize } = require("../middleware/auth");
@@ -30,10 +31,11 @@ router.post("/banners", authorize("admin", "editor"), upload.single("image"), as
     if (!title) return res.status(400).json({ message: "Vui lòng nhập tiêu đề slide" });
     if (!req.file) return res.status(400).json({ message: "Vui lòng tải ảnh slide lên" });
 
+    const imageUrl = await uploadImage(req.file);
     const sortOrder = Number.parseInt(req.body.sort_order, 10);
     const [result] = await db.execute(
       "INSERT INTO banners (title,image_url,link_url,sort_order,is_active) VALUES (?,?,?,?,?)",
-      [title, `/uploads/${req.file.filename}`, req.body.link_url?.trim() || null,
+      [title, imageUrl, req.body.link_url?.trim() || null,
         Number.isNaN(sortOrder) ? 0 : sortOrder, req.body.is_active === "0" ? 0 : 1]
     );
     const [rows] = await db.execute("SELECT * FROM banners WHERE id=?", [result.insertId]);
@@ -51,10 +53,11 @@ router.put("/banners/:id", authorize("admin", "editor"), upload.single("image"),
     const title = req.body.title?.trim();
     if (!title) return res.status(400).json({ message: "Vui lòng nhập tiêu đề slide" });
 
+    const imageUrl = req.file ? await uploadImage(req.file) : existing[0].image_url;
     const sortOrder = Number.parseInt(req.body.sort_order, 10);
     await db.execute(
       "UPDATE banners SET title=?,image_url=?,link_url=?,sort_order=?,is_active=? WHERE id=?",
-      [title, req.file ? `/uploads/${req.file.filename}` : existing[0].image_url,
+      [title, imageUrl,
         req.body.link_url?.trim() || null, Number.isNaN(sortOrder) ? 0 : sortOrder,
         req.body.is_active === "0" ? 0 : 1, req.params.id]
     );
@@ -101,7 +104,7 @@ router.post("/posts", authorize("admin", "editor"), upload.single("thumbnail"), 
     if (!b.title || !b.category_id || !b.content) return res.status(400).json({ message: "Thiếu tiêu đề, chuyên mục hoặc nội dung" });
     const slug = b.slug?.trim() ? slugify(b.slug) : slugify(b.title);
     let published_at = b.status === "published" ? (b.published_at || new Date()) : null;
-    const thumbnail_url = req.file ? `/uploads/${req.file.filename}` : b.thumbnail_url || null;
+    const thumbnail_url = req.file ? await uploadImage(req.file) : b.thumbnail_url || null;
     const [result] = await db.execute(
       `INSERT INTO posts (category_id,author_id,title,slug,summary,content,thumbnail_url,status,is_featured,published_at,meta_title,meta_description,meta_keywords,og_image_url)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -126,7 +129,7 @@ router.put("/posts/:id", authorize("admin", "editor"), upload.single("thumbnail"
     }
     const b = req.body;
     const status = b.status || existing[0].status;
-    const thumbnail_url = req.file ? `/uploads/${req.file.filename}` : (b.thumbnail_url ?? existing[0].thumbnail_url);
+    const thumbnail_url = req.file ? await uploadImage(req.file) : (b.thumbnail_url ?? existing[0].thumbnail_url);
     const published_at = status === "published" ? (b.published_at || existing[0].published_at || new Date()) : null;
     await db.execute(
       `UPDATE posts SET category_id=?,title=?,slug=?,summary=?,content=?,thumbnail_url=?,status=?,is_featured=?,published_at=?,
@@ -241,9 +244,14 @@ router.patch("/appointments/:id/status", authorize("admin", "editor"), async (re
   } finally { conn.release(); }
 });
 
-router.post("/upload", authorize("admin", "editor"), upload.single("image"), (req, res) => {
-  if (!req.file) return res.status(400).json({ message: "Chưa có ảnh" });
-  res.status(201).json({ url: `/uploads/${req.file.filename}` });
+router.post("/upload", authorize("admin", "editor"), upload.single("image"), async (req, res, next) => {
+  try {
+    if (!req.file) return res.status(400).json({ message: "Chưa có ảnh" });
+    const url = await uploadImage(req.file);
+    res.status(201).json({ url });
+  } catch (error) {
+    next(error);
+  }
 });
 
 // Departments
@@ -260,11 +268,12 @@ router.post("/departments", authorize("admin"), upload.single("image"), async (r
     const slug = slugify(b.slug?.trim() || name || "");
     if (!name) return res.status(400).json({ message: "Vui lòng nhập tên chuyên khoa" });
     if (!slug) return res.status(400).json({ message: "Slug chuyên khoa không hợp lệ" });
+    const imageUrl = req.file ? await uploadImage(req.file) : b.image_url || null;
     const sortOrder = Number.parseInt(b.sort_order, 10);
     const [r] = await db.execute(
       `INSERT INTO departments (name,slug,summary,description,image_url,phone,location,is_featured,accepts_booking,sort_order,is_active)
        VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-      [name,slug,b.summary?.trim() || null,b.description || null,req.file ? `/uploads/${req.file.filename}` : b.image_url || null,b.phone?.trim() || null,b.location?.trim() || null,
+      [name,slug,b.summary?.trim() || null,b.description || null,imageUrl,b.phone?.trim() || null,b.location?.trim() || null,
        isEnabled(b.is_featured) ? 1 : 0,b.accepts_booking === undefined || isEnabled(b.accepts_booking) ? 1 : 0,
        Number.isNaN(sortOrder) ? 0 : sortOrder,b.is_active === undefined || isEnabled(b.is_active) ? 1 : 0]
     );
@@ -284,11 +293,12 @@ router.put("/departments/:id", authorize("admin"), upload.single("image"), async
     const slugValue = b.slug?.trim();
     const slug = slugValue ? slugify(slugValue) : existing[0].slug;
     if (!slug) return res.status(400).json({ message: "Slug chuyên khoa không hợp lệ" });
+    const imageUrl = req.file ? await uploadImage(req.file) : b.image_url || existing[0].image_url;
     const sortOrder = Number.parseInt(b.sort_order, 10);
     await db.execute(
       `UPDATE departments SET name=?,slug=?,summary=?,description=?,image_url=?,phone=?,location=?,
        is_featured=?,accepts_booking=?,sort_order=?,is_active=? WHERE id=?`,
-      [name,slug,b.summary?.trim() || null,b.description || null,req.file ? `/uploads/${req.file.filename}` : b.image_url || existing[0].image_url,
+      [name,slug,b.summary?.trim() || null,b.description || null,imageUrl,
        b.phone?.trim() || null,b.location?.trim() || null,
        b.is_featured === undefined ? existing[0].is_featured : (isEnabled(b.is_featured) ? 1 : 0),
        b.accepts_booking === undefined ? existing[0].accepts_booking : (isEnabled(b.accepts_booking) ? 1 : 0),
