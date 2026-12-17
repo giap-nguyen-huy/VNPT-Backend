@@ -10,10 +10,18 @@ function randomCode() {
   return result;
 }
 
+function normalizePhone(phone) {
+  return String(phone || "").replace(/\D/g, "");
+}
+
 router.post("/", async (req, res, next) => {
   const { full_name, phone, date_of_birth, national_id, department_id, appointment_date, session, symptoms } = req.body;
   if (!full_name || !phone || !department_id || !appointment_date || !session) {
     return res.status(400).json({ message: "Vui lòng nhập đầy đủ thông tin bắt buộc" });
+  }
+  const normalizedPhone = normalizePhone(phone);
+  if (!/^\d{8,15}$/.test(normalizedPhone)) {
+    return res.status(400).json({ message: "Số điện thoại không hợp lệ" });
   }
   if (!date_of_birth && !national_id) {
     return res.status(400).json({ message: "Cần nhập ngày sinh hoặc số CCCD/CMND" });
@@ -41,7 +49,7 @@ router.post("/", async (req, res, next) => {
     const [result] = await conn.execute(
       `INSERT INTO appointments (booking_code,full_name,phone,date_of_birth,national_id,department_id,appointment_date,session,symptoms)
        VALUES (?,?,?,?,?,?,?,?,?)`,
-      [booking_code, full_name.trim(), phone.trim(), date_of_birth || null, national_id || null, department_id, appointment_date, session, symptoms || null]
+      [booking_code, full_name.trim(), normalizedPhone, date_of_birth || null, national_id || null, department_id, appointment_date, session, symptoms || null]
     );
     await conn.execute(
       "INSERT INTO appointment_status_logs (appointment_id,old_status,new_status,note) VALUES (?,NULL,'pending','Đặt lịch trực tuyến')",
@@ -61,11 +69,15 @@ router.get("/lookup", async (req, res, next) => {
   try {
     const { phone, booking_code } = req.query;
     if (!phone || !booking_code) return res.status(400).json({ message: "Cần nhập số điện thoại và mã đặt lịch" });
+    const normalizedPhone = normalizePhone(phone);
+    if (!/^\d{8,15}$/.test(normalizedPhone)) {
+      return res.status(400).json({ message: "Số điện thoại không hợp lệ" });
+    }
     const [rows] = await db.execute(
       `SELECT a.id,a.booking_code,a.full_name,a.phone,a.appointment_date,a.session,a.status,a.admin_note,a.created_at,d.name AS department_name
        FROM appointments a JOIN departments d ON d.id=a.department_id
-       WHERE a.phone=? AND a.booking_code=? LIMIT 1`,
-      [phone, booking_code]
+       WHERE REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(a.phone,' ',''),'-',''),'(',''),')',''),'.',''),'+','')=? AND a.booking_code=? LIMIT 1`,
+      [normalizedPhone, String(booking_code).trim()]
     );
     if (!rows[0]) return res.status(404).json({ message: "Không tìm thấy lịch hẹn" });
     res.json(rows[0]);
