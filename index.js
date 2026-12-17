@@ -14,8 +14,8 @@ const app = express();
 
 app.use(
   cors({
-    origin: process.env.NEXT_PUBLIC_API_URL
-      ? process.env.NEXT_PUBLIC_API_URL.split(",").map((v) => v.trim())
+    origin: process.env.FRONTEND_URL
+      ? process.env.FRONTEND_URL.split(",").map((v) => v.trim())
       : true,
     credentials: true,
   }),
@@ -61,4 +61,8 @@ app.use((error, req, res, next) => {
 });
 
 const PORT = Number(process.env.PORT || 3000);
+if (!process.env.JWT_SECRET) {
+  console.error("Thiếu biến môi trường JWT_SECRET");
+  process.exit(1);
+}
 app.listen(PORT, () => console.log(`Server chạy tại http://localhost:${PORT}`));

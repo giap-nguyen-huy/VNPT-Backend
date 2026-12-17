@@ -2,15 +2,31 @@ const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const db = require("../config/db");
+const { AUTH_COOKIE_NAME } = require("../constants");
 const { authenticate } = require("../middleware/auth");
 
 const router = express.Router();
 
+function setAuthCookie(res, token) {
+  res.cookie(AUTH_COOKIE_NAME, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    maxAge: 8 * 60 * 60 * 1000,
+    path: "/",
+  });
+}
+
 router.post("/register", async (req, res, next) => {
   try {
-    const fullName = typeof req.body.full_name === "string" ? req.body.full_name.trim() : "";
-    const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
-    const password = typeof req.body.password === "string" ? req.body.password : "";
+    const fullName =
+      typeof req.body.full_name === "string" ? req.body.full_name.trim() : "";
+    const email =
+      typeof req.body.email === "string"
+        ? req.body.email.trim().toLowerCase()
+        : "";
+    const password =
+      typeof req.body.password === "string" ? req.body.password : "";
 
     if (!fullName || !email || !password) {
       return res
@@ -38,7 +54,8 @@ router.post("/register", async (req, res, next) => {
     );
 
     res.status(201).json({
-      message: "Đã gửi yêu cầu đăng ký. Bạn có thể đăng nhập sau khi Admin duyệt.",
+      message:
+        "Đã gửi yêu cầu đăng ký. Bạn có thể đăng nhập sau khi Admin duyệt.",
     });
   } catch (error) {
     if (error.code === "ER_DUP_ENTRY") {
@@ -60,14 +77,18 @@ router.post("/login", async (req, res, next) => {
     );
     const user = rows[0];
     if (!user)
-      return res.status(401).json({ message: "Email hoặc mật khẩu không đúng" });
+      return res
+        .status(401)
+        .json({ message: "Email hoặc mật khẩu không đúng" });
     if (!(await bcrypt.compare(password, user.password_hash))) {
       return res
         .status(401)
         .json({ message: "Email hoặc mật khẩu không đúng" });
     }
     if (!user.is_active)
-      return res.status(403).json({ message: "Tài khoản đang chờ Admin duyệt hoặc đã bị vô hiệu hóa" });
+      return res.status(403).json({
+        message: "Tài khoản đang chờ Admin duyệt hoặc đã bị vô hiệu hóa",
+      });
 
     await db.execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [
       user.id,
@@ -79,11 +100,11 @@ router.post("/login", async (req, res, next) => {
         email: user.email,
         role: user.role,
       },
-      process.env.JWT_SECRET || "development-secret",
+      process.env.JWT_SECRET,
       { expiresIn: process.env.JWT_EXPIRES_IN || "8h" },
     );
+    setAuthCookie(res, token);
     res.json({
-      token,
       user: {
         id: user.id,
         fullName: user.full_name,
@@ -94,6 +115,16 @@ router.post("/login", async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+router.post("/logout", authenticate, (req, res) => {
+  res.clearCookie(AUTH_COOKIE_NAME, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    path: "/",
+  });
+  res.json({ message: "Đã đăng xuất" });
 });
 
 router.get("/me", authenticate, async (req, res, next) => {
